@@ -877,7 +877,10 @@ export default function App() {
           <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20">
             <Sparkles className="w-6 h-6 text-white" />
           </div>
-          <h1 className="font-moul text-lg hidden sm:block">ខ្មែរ ហាប់</h1>
+          <div className="flex flex-col -space-y-1">
+            <h1 className="font-moul text-lg">ខ្មែរ ហាប់</h1>
+            <span className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">Knowledge Menu</span>
+          </div>
         </div>
 
         <div className="flex-1 max-w-lg relative group">
@@ -1814,18 +1817,25 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation - Mobile only */}
-      <nav className="lg:hidden fixed bottom-6 inset-x-4 h-18 bg-white/90 dark:bg-slate-900/90 backdrop-blur-2xl border border-slate-200 rounded-[2rem] shadow-2xl flex items-center justify-around z-50 p-2">
-        {['home', 'factory', 'translator', 'chat', 'dashboard'].map(id => (
+      <nav className="lg:hidden fixed bottom-6 inset-x-4 h-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200 dark:border-slate-800 rounded-[2rem] shadow-2xl flex items-center justify-around z-50 px-2 py-3">
+        {[
+          { id: 'home', label: 'ទំព័រដើម', icon: <Globe className="w-5 h-5" /> },
+          { id: 'factory', label: 'AI ផលិត', icon: <Sparkles className="w-5 h-5" /> },
+          { id: 'translator', label: 'បកប្រែ', icon: <Languages className="w-5 h-5" /> },
+          { id: 'chat', label: 'ជំនួយការ', icon: <MessageSquare className="w-5 h-5" /> },
+          { id: 'dashboard', label: 'Dashboard', icon: <History className="w-5 h-5" /> }
+        ].map(item => (
           <button
-            key={id}
-            onClick={() => setActiveTab(id as any)}
-            className={`p-4 rounded-[1.5rem] transition-all ${activeTab === id ? 'bg-blue-600 text-white shadow-lg' : 'text-slate-500'}`}
+            key={item.id}
+            onClick={() => setActiveTab(item.id as any)}
+            className={`flex flex-col items-center justify-center px-3 py-2 rounded-2xl transition-all duration-300 ${
+              activeTab === item.id 
+                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 -translate-y-1' 
+                : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
+            }`}
           >
-            {id === 'home' && <Globe className="w-5 h-5" />}
-            {id === 'factory' && <Sparkles className="w-5 h-5" />}
-            {id === 'translator' && <Languages className="w-5 h-5" />}
-            {id === 'chat' && <MessageSquare className="w-5 h-5" />}
-            {id === 'dashboard' && <History className="w-5 h-5" />}
+            {item.icon}
+            <span className="text-[9px] font-bold mt-1 whitespace-nowrap">{item.label}</span>
           </button>
         ))}
       </nav>
