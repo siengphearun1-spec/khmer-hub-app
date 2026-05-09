@@ -1,0 +1,6 @@
+{
+  "name": "Khmer Hub (ខ្មែរ ហាប់)",
+  "description": "វេទិកាចែករំលែកចំណេះដឹង និងបច្ចេកវិទ្យាទំនើប ស្របតាមតម្រូវការយុវវ័យសម័យថ្មី។",
+  "requestFramePermissions": ["camera", "microphone"],
+  "majorCapabilities": []
+}
