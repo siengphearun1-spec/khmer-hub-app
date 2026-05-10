@@ -38,14 +38,26 @@ import {
   FileSearch,
   Clock,
   FileText,
-  Copy
+  Copy,
+  Zap
 } from "lucide-react";
-import { GoogleGenAI, Modality } from "@google/genai";
+import { GoogleGenerativeAI } from "@google/generative-ai";
 import React, { useState } from "react";
 import { PostCard } from "./components/PostCard";
 import { StoryCircle } from "./components/StoryCircle";
+import { VideoToSrtTool } from "./components/VideoToSrtTool";
+import { ToolGrid } from "./components/ToolGrid";
+import { SpeedTest } from "./components/SpeedTest";
+import { WebBuilder } from "./components/WebBuilder";
+import { LuckySpin } from "./components/LuckySpin";
+import { QRScan } from "./components/QRScan";
+import { TextScanPro } from "./components/TextScanPro";
+import { PdfFastConvert } from "./components/PdfFastConvert";
+import { NumberAnalyzer } from "./components/NumberAnalyzer";
 
-const ai = new GoogleGenAI({ apiKey: process.env.GEMINI_API_KEY || "" });
+// @ts-ignore
+const API_KEY = (typeof process !== 'undefined' && process.env?.GEMINI_API_KEY) || import.meta.env?.VITE_GEMINI_API_KEY || "";
+const ai = new GoogleGenerativeAI(API_KEY);
 
 export default function App() {
   const [isPlaying, setIsPlaying] = useState(false);
@@ -62,7 +74,7 @@ export default function App() {
   const [socialCaptions, setSocialCaptions] = useState<{platform: string, text: string}[] | null>(null);
 
   const [isDarkMode, setIsDarkMode] = useState(false);
-  const [activeTab, setActiveTab] = useState<'home' | 'factory' | 'voice' | 'chat' | 'dashboard' | 'profile' | 'translator'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'factory' | 'voice' | 'chat' | 'dashboard' | 'profile' | 'translator' | 'video-to-srt' | 'speed-test' | 'web-builder' | 'lucky-spin' | 'qr-scan' | 'text-scan' | 'pdf-convert' | 'face-magic' | 'audio-cut' | 'image-crop' | 'number-analyzer'>('home');
   const [searchQuery, setSearchQuery] = useState("");
 
   // Translation State
@@ -105,8 +117,7 @@ export default function App() {
 
       setTranslationStep("🤖 AI កំពុងស្តាប់សំឡេងចិន (AI is listening to Chinese)...");
 
-      const result = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
         contents: [
           {
             role: "user",
@@ -124,7 +135,8 @@ export default function App() {
       });
 
       setTranslationStep("✅ រួចរាល់ (Finished)!");
-      const finalKhmText = result.candidates?.[0]?.content?.parts?.[0]?.text || "មិនអាចបកប្រែបានទេ។";
+      const response = await result.response;
+      const finalKhmText = response.text() || "មិនអាចបកប្រែបានទេ។";
       setTranslatedText(finalKhmText);
       generateSrtFromScript(finalKhmText);
     } catch (error) {
@@ -184,11 +196,11 @@ export default function App() {
     try {
       // Step 1: Script & Hook Writing
       setFactoryStep("🧠 កំពុងសរសេរ Script...");
-      const scriptResult = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: [{ text: `Create a viral short video script for TikTok/FB about: "${contentIdea}". Use a strong hook in the first 3 seconds. The script must be in Khmer. Output JSON: {"script": "full text to be spoken", "hook": "short catchy hook", "imagePrompt": "visual description for AI image generation"}` }],
+      const scriptResult = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
+        contents: [{ role: "user", parts: [{ text: `Create a viral short video script for TikTok/FB about: "${contentIdea}". Use a strong hook in the first 3 seconds. The script must be in Khmer. Output JSON: {"script": "full text to be spoken", "hook": "short catchy hook", "imagePrompt": "visual description for AI image generation"}` }] }],
       });
-      const scriptData = JSON.parse(scriptResult.candidates?.[0]?.content?.parts?.[0]?.text?.replace(/```json|```/g, "").trim() || "{}");
+      const scriptResponse = await scriptResult.response;
+      const scriptData = JSON.parse(scriptResponse.text().replace(/```json|```/g, "").trim() || "{}");
       setVoiceText(scriptData.script || contentIdea);
       setAiPrompt(scriptData.imagePrompt || contentIdea);
       generateSrtFromScript(scriptData.script || contentIdea);
@@ -197,28 +209,29 @@ export default function App() {
       setFactoryStep("🎨🎙️ កំពុងបង្កើតរូបភាព និងសំឡេង...");
       
       const [imgResult, ttsResponse] = await Promise.all([
-        ai.models.generateContent({
-          model: "gemini-2.0-flash",
-          contents: [{ text: scriptData.imagePrompt || contentIdea }],
+        ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
+          contents: [{ role: "user", parts: [{ text: scriptData.imagePrompt || contentIdea }] }],
         }),
-        ai.models.generateContent({
-          model: "gemini-3.1-flash-tts-preview",
-          contents: [{ parts: [{ text: scriptData.script }] }],
-          config: {
-            responseModalities: [Modality.AUDIO],
+        ai.getGenerativeModel({ model: "gemini-2.0-flash-lite" }).generateContent({
+          contents: [{ role: "user", parts: [{ text: scriptData.script }] }],
+          generationConfig: {
+            // @ts-ignore
+            responseModalities: ["AUDIO"],
             speechConfig: { voiceConfig: { prebuiltVoiceConfig: { voiceName: 'Kore' } } }
           },
         })
       ]);
 
       // Process Image
-      const imgBase64 = imgResult.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const imgResp = await imgResult.response;
+      const imgBase64 = imgResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       const imgUrl = `data:image/png;base64,${imgBase64}`;
       setSourceImageForVideo(imgUrl);
       setGeneratedImg(imgUrl);
 
       // Process Voice
-      const base64Audio = ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
+      const ttsResp = await ttsResponse.response;
+      const base64Audio = ttsResp.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (base64Audio) {
         const audioData = atob(base64Audio);
         const view = new Uint8Array(audioData.length);
@@ -262,12 +275,12 @@ export default function App() {
     if (!speakText.trim() || isGeneratingCaptions) return;
     setIsGeneratingCaptions(true);
     try {
-      const result = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: [{ parts: [{ text: `Based on this text: "${speakText}", generate 3 engaging social media captions in Khmer: one for TikTok (viral style with emojis), one for Facebook (engaging style), and one for YouTube (interesting title style). Return in format: PLATFORM: TEXT` }] }],
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
+        contents: [{ role: "user", parts: [{ text: `Based on this text: "${speakText}", generate 3 engaging social media captions in Khmer: one for TikTok (viral style with emojis), one for Facebook (engaging style), and one for YouTube (interesting title style). Return in format: PLATFORM: TEXT` }] }],
       });
       
-      const text = result.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      const response = await result.response;
+      const text = response.text() || "";
       const platforms = text.split('\n').filter(line => line.includes(':')).map(line => {
         const [platform, ...rest] = line.split(':');
         return { platform: platform.trim(), text: rest.join(':').trim() };
@@ -327,9 +340,9 @@ export default function App() {
 
     // Step 1: AI Analysis Phase
     try {
-      const analysisResult = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
+      const analysisResult = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
         contents: [{ 
+          role: "user",
           parts: [
             { text: `Analyze this image and prompt: "${videoPrompt}". Suggest cinematic motion parameters. Return ONLY JSON: {"zoomStart": float, "zoomEnd": float, "panX": float, "panY": float, "rotation": float, "effect": "cinematic"|"dynamic"|"mystic"}` },
             { inlineData: { mimeType: "image/png", data: sourceImageForVideo.split(',')[1] } }
@@ -337,7 +350,8 @@ export default function App() {
         }],
       });
       
-      const jsonText = analysisResult.candidates?.[0]?.content?.parts?.[0]?.text?.replace(/```json|```/g, "").trim();
+      const analysisResponse = await analysisResult.response;
+      const jsonText = analysisResponse.text().replace(/```json|```/g, "").trim();
       if (jsonText) {
         motionConfig = { ...motionConfig, ...JSON.parse(jsonText) };
       }
@@ -640,11 +654,11 @@ export default function App() {
     }[selectedStyle] || "Speak naturally in Khmer.";
 
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-tts-preview",
-        contents: [{ parts: [{ text: `${stylePrompt} Input text: "${voiceText}"` }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash-lite" }).generateContent({
+        contents: [{ role: "user", parts: [{ text: `${stylePrompt} Input text: "${voiceText}"` }] }],
+        generationConfig: {
+          // @ts-ignore
+          responseModalities: ["AUDIO"],
           speechConfig: {
             voiceConfig: {
               prebuiltVoiceConfig: { voiceName: selectedVoice },
@@ -653,6 +667,7 @@ export default function App() {
         },
       });
 
+      const response = await result.response;
       const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (base64Audio) {
         // Play and extract Blob
@@ -742,11 +757,11 @@ export default function App() {
     
     setLoad(true);
     try {
-      const response = await ai.models.generateContent({
-        model: "gemini-3.1-flash-tts-preview",
-        contents: [{ parts: [{ text: `Act as a professional, friendly narrator. Say clearly and naturally in a sweet, gentle, and melodic Khmer voice. Emphasize friendliness: ${text}` }] }],
-        config: {
-          responseModalities: [Modality.AUDIO],
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash-lite" }).generateContent({
+        contents: [{ role: "user", parts: [{ text: `Act as a professional, friendly narrator. Say clearly and naturally in a sweet, gentle, and melodic Khmer voice. Emphasize friendliness: ${text}` }] }],
+        generationConfig: {
+          // @ts-ignore
+          responseModalities: ["AUDIO"],
           speechConfig: {
             voiceConfig: {
               prebuiltVoiceConfig: { voiceName: 'Kore' },
@@ -755,6 +770,7 @@ export default function App() {
         },
       });
 
+      const response = await result.response;
       const base64Audio = response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
       if (base64Audio) {
         await playAudio(base64Audio, (playing) => {
@@ -774,9 +790,9 @@ export default function App() {
     
     setIsGeneratingImg(true);
     try {
-      const response = await ai.models.generateContent({
-        model: 'gemini-2.5-flash-image',
-        contents: {
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
+        contents: [{
+          role: "user",
           parts: [
             {
               text: `Generate a high-detail 3D character mascot in the style of a Khmer mythical creature. 
@@ -790,9 +806,10 @@ export default function App() {
               Additional instruction: ${aiPrompt}`,
             },
           ],
-        },
+        }],
       });
 
+      const response = await result.response;
       for (const part of response.candidates?.[0]?.content?.parts || []) {
         if (part.inlineData) {
           setGeneratedImg(`data:image/png;base64,${part.inlineData.data}`);
@@ -820,15 +837,15 @@ export default function App() {
     setIsChatting(true);
 
     const persona = isWittyMode 
-      ? "You are a witty, sarcastic, and funny AI assistant named Flow, inspired by Grok. You speak Khmer fluently but with a bold, funny personality. Don't be afraid to be a bit edgy but keep it helpful."
-      : "You are a professional and helpful Khmer AI assistant named Flow.";
+      ? "You are a witty, sarcastic, and funny AI assistant named Khmer.com AI. You speak Khmer fluently but with a bold, funny personality. Don't be afraid to be a bit edgy but keep it helpful."
+      : "You are a professional and helpful Khmer AI assistant from Khmer.com.";
 
     try {
-      const result = await ai.models.generateContent({
-        model: "gemini-2.0-flash",
-        contents: `${persona}\n\nUser: ${chatInput}`,
+      const result = await ai.getGenerativeModel({ model: "gemini-2.0-flash" }).generateContent({
+        contents: [{ role: "user", parts: [{ text: `${persona}\n\nUser: ${chatInput}` }] }],
       });
-      const text = result.text || "I'm a bit speechless right now. Try again later!";
+      const response = await result.response;
+      const text = response.text() || "I'm a bit speechless right now. Try again later!";
       
       setAiChat(prev => [...prev, { role: 'model', text }]);
     } catch (error) {
@@ -872,28 +889,36 @@ export default function App() {
   return (
     <div className={`min-h-screen transition-colors duration-300 ${isDarkMode ? 'dark bg-slate-950 text-slate-100' : 'bg-slate-50 text-slate-900'}`}>
       {/* Search Header */}
-      <header className="fixed top-0 inset-x-0 z-50 bg-white/80 dark:bg-slate-900/80 backdrop-blur-xl border-b border-slate-200 dark:border-slate-800 px-4 h-16 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2">
-          <div className="w-10 h-10 bg-blue-600 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/20">
-            <Sparkles className="w-6 h-6 text-white" />
-          </div>
-          <div className="flex flex-col -space-y-1">
-            <h1 className="font-moul text-lg">ខ្មែរ ហាប់</h1>
-            <span className="text-[8px] font-bold text-slate-400 uppercase tracking-tighter">Knowledge Menu</span>
+      <header className="fixed top-0 inset-x-0 z-50 bg-white/90 dark:bg-slate-950/90 backdrop-blur-2xl border-b border-slate-200 dark:border-slate-800 px-4 h-16 flex items-center justify-between gap-4 shadow-sm">
+        <div className="flex items-center gap-3">
+          <motion.div 
+            whileHover={{ rotate: 15 }}
+            className="w-11 h-11 bg-gradient-to-tr from-blue-600 to-indigo-700 rounded-xl flex items-center justify-center shadow-lg shadow-blue-500/30"
+          >
+            <Sparkles className="w-7 h-7 text-white" />
+          </motion.div>
+          <div className="flex flex-col -space-y-1 hidden sm:flex">
+            <h1 className="font-moul text-xl bg-gradient-to-r from-blue-600 to-indigo-600 bg-clip-text text-transparent">Khmer.com</h1>
+            <span className="text-[9px] font-black text-slate-400 uppercase tracking-[0.2em]">AI Intelligence</span>
           </div>
         </div>
 
-        <div className="flex-1 max-w-lg relative group">
-          <div className="absolute inset-y-0 left-3 flex items-center pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
-            <RefreshCw className={`w-4 h-4 ${isGeneratingImg ? 'animate-spin' : ''}`} />
+        <div className="flex-1 max-w-xl relative group">
+          <div className="absolute inset-y-0 left-4 flex items-center pointer-events-none text-slate-400 group-focus-within:text-blue-500 transition-colors">
+            <Search className="w-4 h-4" />
           </div>
           <input 
             type="text" 
-            placeholder="ស្វែងរកអ្វីដែលថ្មី..." 
-            className="w-full bg-slate-100 dark:bg-slate-800 border-none rounded-2xl py-2.5 pl-10 pr-4 text-sm focus:ring-2 focus:ring-blue-500 transition-all font-sans outline-none"
+            placeholder="ស្វែងរក..." 
+            className="w-full bg-slate-100 dark:bg-slate-900/50 border border-transparent focus:border-blue-500/50 rounded-2xl py-2.5 pl-11 pr-4 text-sm focus:ring-4 focus:ring-blue-500/10 transition-all font-sans outline-none shadow-inner md:placeholder-shown:placeholder-slate-400"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
           />
+          <div className="absolute inset-y-0 right-3 flex items-center hidden md:flex">
+             <kbd className="hidden sm:inline-flex h-5 select-none items-center gap-1 rounded border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-800 px-1.5 font-mono text-[10px] font-medium text-slate-400 opacity-100 uppercase">
+                ⌘ K
+             </kbd>
+          </div>
         </div>
 
         <div className="flex items-center gap-2">
@@ -919,12 +944,15 @@ export default function App() {
           <div className="space-y-1">
             {[
               { id: 'home', label: 'ទំព័រដើម', icon: <Globe className="w-5 h-5" /> },
-              { id: 'factory', label: 'Content Factory', icon: <Sparkles className="w-5 h-5" /> },
-              { id: 'translator', label: 'បកប្រែ AI', icon: <Languages className="w-5 h-5" /> },
-              { id: 'voice', label: 'សំឡេង AI', icon: <Mic className="w-5 h-5" /> },
-              { id: 'chat', label: 'ជំនួយការ AI', icon: <MessageSquare className="w-5 h-5" /> },
-              { id: 'dashboard', label: 'Dashboard', icon: <History className="w-5 h-5" /> },
-              { id: 'profile', label: 'ព័ត៌មានផ្ទាល់ខ្លួន', icon: <Smartphone className="w-5 h-5" /> },
+              { id: 'factory', label: 'Khmer.com Plus', icon: <Sparkles className="w-5 h-5 text-yellow-500" /> },
+              { id: 'video-to-srt', label: 'វីដេអូទៅ SRT Pro', icon: <FileText className="w-5 h-5 text-red-500" /> },
+              { id: 'translator', label: 'Khmer Text Pro', icon: <Languages className="w-5 h-5 text-blue-500" /> },
+              { id: 'voice', label: 'Khmer Voice AI', icon: <Mic className="w-5 h-5 text-purple-500" /> },
+              { id: 'chat', label: 'Smart Khmer AI', icon: <MessageSquare className="w-5 h-5 text-green-500" /> },
+              { id: 'speed-test', label: 'Website Speed', icon: <Zap className="w-5 h-5 text-amber-500" /> },
+              { id: 'web-builder', label: 'AI Web Builder', icon: <Layout className="w-5 h-5 text-indigo-500" /> },
+              { id: 'dashboard', label: 'Dashboard', icon: <History className="w-5 h-5 text-orange-500" /> },
+              { id: 'profile', label: 'ព័ត៌មានផ្ទាល់ខ្លួន', icon: <Smartphone className="w-5 h-5 text-slate-500" /> },
             ].map(item => (
               <button
                 key={item.id}
@@ -963,10 +991,78 @@ export default function App() {
                 className="space-y-6"
               >
                 {/* Trending Stories */}
-                <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
-                  {[1,2,3,4,5].map(i => (
-                    <StoryCircle key={i} i={i} />
-                  ))}
+                <div className="relative">
+                   <div className="flex gap-4 overflow-x-auto pb-4 scrollbar-hide">
+                     {[1,2,3,4,5,6].map(i => (
+                       <StoryCircle key={i} i={i} />
+                     ))}
+                   </div>
+                   <div className="absolute left-0 top-0 bottom-4 w-8 bg-gradient-to-r from-slate-50 dark:from-slate-950 to-transparent pointer-events-none" />
+                   <div className="absolute right-0 top-0 bottom-4 w-8 bg-gradient-to-l from-slate-50 dark:from-slate-950 to-transparent pointer-events-none" />
+                </div>
+
+                {/* Hero Welcome */}
+                <div className="relative bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 overflow-hidden border border-slate-200 dark:border-slate-800 shadow-sm mb-6">
+                   <div className="absolute top-0 right-0 w-64 h-64 bg-blue-500/5 rounded-full blur-3xl -mr-32 -mt-32" />
+                   <div className="relative z-10 flex flex-col md:flex-row items-center gap-6">
+                      <div className="flex-1 text-center md:text-left space-y-3">
+                         <h2 className="text-2xl md:text-4xl font-moul leading-tight">
+                            សូមស្វាគមន៍មកកាន់ <span className="text-blue-600">Khmer.com AI</span>
+                         </h2>
+                         <p className="text-sm text-slate-500 leading-relaxed font-bold">
+                            ស្វែងយល់ពីបច្ចេកវិទ្យា AI ខ្មែរឈានមុខគេ ជាមួយឧបករណ៍ឆ្លាតវៃសម្រាប់ជួយសម្រួលដល់ការងារ និងការកម្សាន្តរបស់អ្នក។
+                         </p>
+                      </div>
+                      <div className="w-24 h-24 bg-blue-100 dark:bg-blue-900/30 rounded-3xl flex items-center justify-center animate-bounce">
+                         <Zap className="w-12 h-12 text-blue-600" />
+                      </div>
+                   </div>
+                </div>
+
+                {/* Khmer.com Features Grid */}
+                <div className="bg-white dark:bg-slate-900 rounded-[2.5rem] p-8 border border-slate-200 dark:border-slate-800 shadow-xl overflow-hidden relative">
+                  <div className="absolute bottom-0 right-0 w-32 h-32 bg-indigo-500/5 rounded-full blur-2xl -mb-16 -mr-16" />
+                  <div className="flex items-center justify-between mb-6">
+                    <h3 className="text-2xl font-bold font-moul flex items-center gap-3">
+                      <Sparkles className="w-8 h-8 text-yellow-500" />
+                      បញ្ជីឧបករណ៍ AI ឆ្លាតវៃ
+                    </h3>
+                    <div className="flex gap-1">
+                      <span className="w-2 h-2 rounded-full bg-blue-500 animate-pulse"></span>
+                      <span className="w-2 h-2 rounded-full bg-blue-400 animate-pulse delay-75"></span>
+                      <span className="w-2 h-2 rounded-full bg-blue-300 animate-pulse delay-150"></span>
+                    </div>
+                  </div>
+                  <ToolGrid onToolClick={(id) => {
+                    if (id === 'plus') setActiveTab('factory');
+                    else if (id === 'text-pro') setActiveTab('translator');
+                    else if (id === 'voice-ai') setActiveTab('voice');
+                    else if (id === 'video-to-srt') setActiveTab('video-to-srt');
+                    else if (id === 'smart-ai' || id === 'answer-bot' || id === 'idea-ai' || id === 'deep-think') {
+                       setActiveTab('chat');
+                    }
+                    else if (id === 'speed-test') setActiveTab('speed-test');
+                    else if (id === 'web-builder') setActiveTab('web-builder');
+                    else if (id === 'image-creator') setActiveTab('factory');
+                    else if (id === 'lucky-spin') setActiveTab('lucky-spin');
+                    else if (id === 'qr-scan') setActiveTab('qr-scan');
+                    else if (id === 'text-scan') setActiveTab('text-scan');
+                    else if (id === 'pdf-convert') setActiveTab('pdf-convert');
+                    else if (id === 'number-analyzer') setActiveTab('number-analyzer');
+                    else if (id === 'face-magic') setActiveTab('factory'); 
+                    else if (id === 'audio-cut') setActiveTab('voice'); 
+                    else if (id === 'image-crop') setActiveTab('factory'); 
+                    else if (id === 'ff-name' || id === 'love-cat' || id === 'quiz-game' || id === 'mbti-pro') {
+                       setActiveTab('chat');
+                       if (id === 'ff-name') setChatInput("ជួយបង្កើតឈ្មោះ FF ឡូយៗឲ្យខ្ញុំបន្តិច (Generate cool FF names)");
+                       if (id === 'love-cat') setChatInput("ជួយសរសេរសារស្រឡាញ់ផ្អែមល្ហែម (Write a sweet love message)");
+                       if (id === 'quiz-game') setChatInput("ចង់លេងហ្គេមទាយប្រស្នាខ្មែរ (I want to play Khmer riddle game)");
+                       if (id === 'mbti-pro') setChatInput("ចង់ធ្វើតេស្តបុគ្គលិកលក្ខណៈ MBTI (I want to do MBTI personality test)");
+                    }
+                    else {
+                      setActiveTab('home');
+                    }
+                  }} />
                 </div>
 
                 {/* Categories */}
@@ -1778,6 +1874,66 @@ export default function App() {
               </motion.div>
             )}
 
+            {activeTab === 'video-to-srt' && (
+              <motion.div 
+                key="video-to-srt"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="space-y-6"
+              >
+                <div className="flex items-center gap-3 mb-6">
+                   <div className="w-12 h-12 bg-red-100 dark:bg-red-900/30 rounded-2xl flex items-center justify-center text-red-600 shadow-lg shadow-red-500/10">
+                      <FileText className="w-6 h-6" />
+                   </div>
+                   <div>
+                     <h2 className="text-2xl font-bold font-moul tracking-tight">Video to SRT Tool</h2>
+                     <p className="text-xs text-slate-500 font-sans">បម្លែងវីដេអូទៅជាហ្វាល់អក្សររត់ (Subtitle) បែបអាជីព</p>
+                   </div>
+                </div>
+                
+                <VideoToSrtTool 
+                  apiKey={API_KEY} 
+                  isDarkMode={isDarkMode} 
+                />
+              </motion.div>
+            )}
+
+            {activeTab === 'dashboard' && (
+              <motion.div 
+                key="dashboard"
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -20 }}
+                className="space-y-8"
+              >
+                <div className="bg-white dark:bg-slate-900 rounded-[3rem] p-10 border border-slate-200 dark:border-slate-800 shadow-xl text-center">
+                  <div className="w-20 h-20 bg-orange-100 dark:bg-orange-900/30 rounded-3xl flex items-center justify-center text-orange-600 mx-auto mb-6">
+                    <History className="w-10 h-10" />
+                  </div>
+                  <h2 className="text-3xl font-bold font-moul mb-4">Dashboard</h2>
+                  <p className="text-slate-500 dark:text-slate-400 font-sans max-w-md mx-auto">
+                    ប្រវត្តិការងារ និងការប្រើប្រាស់របស់អ្នកនឹងបង្ហាញនៅទីនេះ (Your activity history and usage statistics will appear here).
+                  </p>
+                  
+                  <div className="mt-12 grid grid-cols-1 md:grid-cols-3 gap-6 text-left">
+                    <div className="p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                      <div className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Total Tasks</div>
+                      <div className="text-3xl font-bold">1,280</div>
+                    </div>
+                    <div className="p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                      <div className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Credits Used</div>
+                      <div className="text-3xl font-bold">450 / 10k</div>
+                    </div>
+                    <div className="p-6 bg-slate-50 dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700">
+                      <div className="text-slate-400 text-[10px] font-bold uppercase tracking-widest mb-1">Status</div>
+                      <div className="text-xl font-bold text-green-500">Premium Plus</div>
+                    </div>
+                  </div>
+                </div>
+              </motion.div>
+            )}
+
             {activeTab === 'profile' && (
               <motion.div 
                 key="profile"
@@ -1792,6 +1948,83 @@ export default function App() {
                   <p className="text-slate-500 font-sans mb-8">@phearun_sieng</p>
                   <p className="font-sans text-sm">{bioText}</p>
                 </div>
+              </motion.div>
+            )}
+
+            {activeTab === 'speed-test' && (
+              <motion.div 
+                key="speed-test"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <SpeedTest isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'web-builder' && (
+              <motion.div 
+                key="web-builder"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <WebBuilder isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'lucky-spin' && (
+              <motion.div 
+                key="lucky-spin"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <LuckySpin isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'qr-scan' && (
+              <motion.div 
+                key="qr-scan"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <QRScan isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'text-scan' && (
+              <motion.div 
+                key="text-scan"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <TextScanPro isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'pdf-convert' && (
+              <motion.div 
+                key="pdf-convert"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <PdfFastConvert isDarkMode={isDarkMode} />
+              </motion.div>
+            )}
+
+            {activeTab === 'number-analyzer' && (
+              <motion.div 
+                key="number-analyzer"
+                initial={{ opacity: 0, scale: 0.95 }}
+                animate={{ opacity: 1, scale: 1 }}
+                exit={{ opacity: 0, scale: 0.95 }}
+              >
+                <NumberAnalyzer isDarkMode={isDarkMode} />
               </motion.div>
             )}
           </AnimatePresence>
@@ -1817,25 +2050,40 @@ export default function App() {
       </main>
 
       {/* Bottom Navigation - Mobile only */}
-      <nav className="lg:hidden fixed bottom-6 inset-x-4 h-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200 dark:border-slate-800 rounded-[2rem] shadow-2xl flex items-center justify-around z-50 px-2 py-3">
+      <nav className="lg:hidden fixed bottom-6 inset-x-4 h-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-2xl border border-slate-200 dark:border-slate-800 rounded-[2rem] shadow-2xl flex items-center justify-around z-50 px-2 py-3 overflow-hidden">
         {[
           { id: 'home', label: 'ទំព័រដើម', icon: <Globe className="w-5 h-5" /> },
-          { id: 'factory', label: 'AI ផលិត', icon: <Sparkles className="w-5 h-5" /> },
-          { id: 'translator', label: 'បកប្រែ', icon: <Languages className="w-5 h-5" /> },
-          { id: 'chat', label: 'ជំនួយការ', icon: <MessageSquare className="w-5 h-5" /> },
-          { id: 'dashboard', label: 'Dashboard', icon: <History className="w-5 h-5" /> }
+          { id: 'factory', label: 'Plus', icon: <Sparkles className="w-5 h-5" /> },
+          { id: 'video-to-srt', label: 'វីដេអូទៅ SRT', icon: <FileText className="w-5 h-5" /> },
+          { id: 'translator', label: 'Text Pro', icon: <Languages className="w-5 h-5" /> },
+          { id: 'chat', label: 'Smart AI', icon: <MessageSquare className="w-5 h-5" /> },
         ].map(item => (
           <button
             key={item.id}
             onClick={() => setActiveTab(item.id as any)}
-            className={`flex flex-col items-center justify-center px-3 py-2 rounded-2xl transition-all duration-300 ${
+            className={`flex flex-col items-center justify-center min-w-[64px] h-14 rounded-2xl transition-all duration-300 relative ${
               activeTab === item.id 
-                ? 'bg-blue-600 text-white shadow-lg shadow-blue-500/30 -translate-y-1' 
+                ? 'text-blue-600 scale-110' 
                 : 'text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800'
             }`}
           >
-            {item.icon}
-            <span className="text-[9px] font-bold mt-1 whitespace-nowrap">{item.label}</span>
+            {activeTab === item.id && (
+              <motion.div 
+                layoutId="activeTabBg"
+                className="absolute inset-0 bg-blue-50 dark:bg-blue-900/20 rounded-2xl z-0"
+                transition={{ type: "spring", bounce: 0.2, duration: 0.6 }}
+              />
+            )}
+            <div className="relative z-10 flex flex-col items-center">
+              {item.icon}
+              <span className="text-[10px] font-bold mt-1 whitespace-nowrap">{item.label}</span>
+            </div>
+            {activeTab === item.id && (
+              <motion.div 
+                layoutId="activeDot"
+                className="w-1 h-1 bg-blue-600 rounded-full mt-0.5 absolute -bottom-1"
+              />
+            )}
           </button>
         ))}
       </nav>
